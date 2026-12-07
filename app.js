@@ -219,9 +219,10 @@ function pesiDelGiorno(giorno) {
       const chiavePeso = `${giorno}-${esercizio.dataset.esercizio}`;
 
       return {
-        esercizio: nomeDaEsercizio(esercizio),
-        peso: pesiUsati[chiavePeso] || ""
-      };
+  esercizio: nomeDaEsercizio(esercizio),
+  peso: pesiUsati[chiavePeso] || "",
+  ripetizioni: ripetizioniDelEsercizio(esercizio)
+};
     })
     .filter((esercizio) => esercizio.peso !== "");
 }
@@ -259,11 +260,14 @@ function registraAllenamentoCompletato(giorno) {
     year: "numeric"
   });
 
-  storicoAllenamenti.unshift({
-    giorno: giorno,
-    data: data,
-    pesi: pesiDelGiorno(giorno)
-  });
+ storicoAllenamenti.unshift({
+  giorno: giorno,
+  data: data,
+  dataCalendario: new Date().toLocaleDateString("sv-SE"),
+pesi: pesiDelGiorno(giorno),
+note: noteDelGiorno(giorno),
+cardio: risultatiCardioDelGiorno(giorno)
+});
 
   localStorage.setItem(
     chiaveStorico,
@@ -272,6 +276,7 @@ function registraAllenamentoCompletato(giorno) {
 
   mostraStorico();
   aggiornaSelettoreGrafico();
+  aggiornaCalendarioStorico();
 }
 
 function creaElementoSvg(nome, attributi) {
@@ -743,6 +748,8 @@ function aggiungiPulsanteNuovoEsercizio(sezione) {
     elenco.appendChild(riga);
     inizializzaEsercizio(riga.querySelector(".esercizio"));
 
+    rimuoviNoteGiorno(giorno);
+    rimuoviRipetizioniGiorno(giorno);
     aggiornaPulsanteCompleta(giorno);
   });
 
@@ -977,9 +984,25 @@ function mostraEserciziRimossi() {
   eserciziRimossi.forEach((esercizioRimosso) => {
     const voce = document.createElement("li");
 
-    const testo = document.createElement("span");
-    testo.textContent =
-      `Giorno ${esercizioRimosso.giorno} — ${esercizioRimosso.nome}`;
+    const testo = document.createElement("strong");
+    testo.textContent = esercizioRimosso.nome;
+
+    const dettagli = document.createElement("span");
+    dettagli.textContent =
+      ` — ${esercizioRimosso.serie} — recupero ${esercizioRimosso.recupero}`;
+
+    const selettoreGiorno = document.createElement("select");
+    selettoreGiorno.className = "selettore-ripristino";
+
+    contenutiGiorno.forEach((contenuto) => {
+      const giorno = contenuto.dataset.giorno;
+
+      const opzione = document.createElement("option");
+      opzione.value = giorno;
+      opzione.textContent = `Ripristina nel Giorno ${giorno}`;
+
+      selettoreGiorno.appendChild(opzione);
+    });
 
     const pulsanteRipristina = document.createElement("button");
     pulsanteRipristina.type = "button";
@@ -987,42 +1010,37 @@ function mostraEserciziRimossi() {
     pulsanteRipristina.textContent = "Ripristina";
 
     pulsanteRipristina.addEventListener("click", () => {
-      const chiaveNascosto =
-        `${esercizioRimosso.giorno}-${esercizioRimosso.id}`;
+      const giornoScelto = selettoreGiorno.value;
 
-      eserciziNascosti = eserciziNascosti.filter(
-        (chiave) => chiave !== chiaveNascosto
-      );
+      const esercizioRipristinato = {
+        id: `personalizzato-${Date.now()}`,
+        giorno: giornoScelto,
+        nome: esercizioRimosso.nome,
+        serie: esercizioRimosso.serie,
+        recupero: esercizioRimosso.recupero
+      };
 
-      if (
-        esercizioRimosso.personalizzato &&
-        !eserciziPersonalizzati.some(
-          (esercizio) => esercizio.id === esercizioRimosso.id
-        )
-      ) {
-        eserciziPersonalizzati.push({
-          id: esercizioRimosso.id,
-          giorno: esercizioRimosso.giorno,
-          nome: esercizioRimosso.nome,
-          serie: esercizioRimosso.serie,
-          recupero: esercizioRimosso.recupero
-        });
+      eserciziPersonalizzati.push(esercizioRipristinato);
 
-        salvaEserciziPersonalizzati();
-      }
+      eserciziRimossi = eserciziRimossi.filter((esercizio) => {
+        return !(
+          esercizio.id === esercizioRimosso.id &&
+          esercizio.giorno === esercizioRimosso.giorno
+        );
+      });
 
-      eserciziRimossi = eserciziRimossi.filter(
-        (esercizio) => esercizio.id !== esercizioRimosso.id
-      );
-
-      salvaEserciziNascosti();
+      salvaEserciziPersonalizzati();
       salvaEserciziRimossi();
 
       window.location.reload();
     });
 
     voce.appendChild(testo);
+    voce.appendChild(dettagli);
+    voce.appendChild(document.createElement("br"));
+    voce.appendChild(selettoreGiorno);
     voce.appendChild(pulsanteRipristina);
+
     listaRimossi.appendChild(voce);
   });
 }
@@ -1113,7 +1131,14 @@ function datiBackup() {
     modificheScheda,
     eserciziPersonalizzati,
     eserciziNascosti,
-    eserciziRimossi
+    eserciziRimossi,
+    ordiniEsercizi,
+serieCompletate,
+noteEsercizi,
+ripetizioniEseguite,
+giorniPersonalizzati,
+giorniEliminati,
+durateCardio
   };
 }
 
@@ -1196,6 +1221,39 @@ inputImporta.addEventListener("change", async () => {
       JSON.stringify(backup.eserciziRimossi || [])
     );
 
+    localStorage.setItem(
+  chiaveOrdiniEsercizi,
+  JSON.stringify(backup.ordiniEsercizi || {})
+);
+
+localStorage.setItem(
+  chiaveSerieCompletate,
+  JSON.stringify(backup.serieCompletate || {})
+);
+
+localStorage.setItem(
+  chiaveNoteEsercizi,
+  JSON.stringify(backup.noteEsercizi || {})
+);
+
+localStorage.setItem(
+  chiaveRipetizioniEseguite,
+  JSON.stringify(backup.ripetizioniEseguite || {})
+);
+
+localStorage.setItem(
+  chiaveGiorniPersonalizzati,
+  JSON.stringify(backup.giorniPersonalizzati || [])
+);
+
+localStorage.setItem(
+  chiaveGiorniEliminati,
+  JSON.stringify(backup.giorniEliminati || [])
+);
+localStorage.setItem(
+  chiaveDurateCardio,
+  JSON.stringify(backup.durateCardio || {})
+);
     window.location.reload();
   } catch {
     window.alert(
@@ -1754,3 +1812,1626 @@ if (workoutAttivo) {
 }
 
 aggiornaTimerWorkout();
+let finalizzazioneInCorso = false;
+
+function tuttiGliEserciziCompletati(giorno) {
+  const esercizi = eserciziDelGiorno(giorno);
+
+  return esercizi.length > 0 &&
+    esercizi.every((esercizio) => esercizio.checked);
+}
+
+function resettaGiornoDopoCompletamento(giorno) {
+  eserciziDelGiorno(giorno).forEach((esercizio) => {
+    esercizio.checked = false;
+
+    serieCompletate[chiaveSerie(esercizio)] = [];
+    aggiornaAspettoSerie(esercizio);
+  });
+
+  allenamentiSalvati[giorno] = [];
+
+  salvaAllenamenti();
+  salvaSerieCompletate();
+  rimuoviDurateCardioGiorno(giorno);
+  aggiornaPulsanteCompleta(giorno);
+}
+
+function finalizzaGiornoAutomaticamente(giorno) {
+  if (finalizzazioneInCorso) {
+    return;
+  }
+
+  finalizzazioneInCorso = true;
+
+  registraAllenamentoCompletato(giorno);
+
+  if (workoutAttivo && storicoAllenamenti[0]) {
+    storicoAllenamenti[0].inizioWorkout = workoutAttivo.iniziato;
+    storicoAllenamenti[0].durataSecondi = secondiWorkoutTrascorsi();
+
+    localStorage.setItem(
+      chiaveStorico,
+      JSON.stringify(storicoAllenamenti)
+    );
+
+    fermaTimerWorkout();
+  }
+
+  resettaGiornoDopoCompletamento(giorno);
+
+  finalizzazioneInCorso = false;
+}
+
+document.addEventListener("change", (evento) => {
+  const esercizio = evento.target.closest(".esercizio");
+
+  if (!esercizio) {
+    return;
+  }
+
+  const giorno = esercizio.closest(".contenuto-giorno").dataset.giorno;
+
+  window.setTimeout(() => {
+    if (tuttiGliEserciziCompletati(giorno)) {
+      finalizzaGiornoAutomaticamente(giorno);
+    }
+  }, 0);
+});
+
+document.querySelectorAll(".completa-giorno").forEach((pulsante) => {
+  pulsante.addEventListener("click", (evento) => {
+    evento.preventDefault();
+    evento.stopImmediatePropagation();
+
+    const giorno = pulsante.dataset.giorno;
+
+    eserciziDelGiorno(giorno).forEach((esercizio) => {
+      const chiave = chiaveSerie(esercizio);
+      const numeroSerie = numeroSerieEsercizio(esercizio);
+
+      serieCompletate[chiave] = Array.from(
+        { length: numeroSerie },
+        (_, indice) => indice + 1
+      );
+
+      esercizio.checked = true;
+      aggiornaAspettoSerie(esercizio);
+    });
+
+    salvaSerieCompletate();
+    aggiornaStatoGiorno(giorno);
+
+    finalizzaGiornoAutomaticamente(giorno);
+  }, true);
+});
+
+document.querySelectorAll(".ricomincia-giorno").forEach((pulsante) => {
+  pulsante.remove();
+});
+const chiaveOrdiniEsercizi = "ordiniEsercizi";
+let ordiniEsercizi = leggiDatiSalvati(chiaveOrdiniEsercizi, {});
+
+if (typeof ordiniEsercizi !== "object" || ordiniEsercizi === null) {
+  ordiniEsercizi = {};
+}
+
+function salvaOrdiniEsercizi() {
+  localStorage.setItem(
+    chiaveOrdiniEsercizi,
+    JSON.stringify(ordiniEsercizi)
+  );
+}
+
+function salvaOrdineGiorno(giorno) {
+  const sezione = document.querySelector(
+    `.contenuto-giorno[data-giorno="${giorno}"]`
+  );
+
+  const elenco = sezione.querySelector("ul");
+
+  ordiniEsercizi[giorno] = [...elenco.children]
+    .map((voce) => voce.querySelector(".esercizio"))
+    .filter(Boolean)
+    .map((esercizio) => esercizio.dataset.esercizio);
+
+  salvaOrdiniEsercizi();
+}
+
+function applicaOrdineGiorno(giorno) {
+  const sezione = document.querySelector(
+    `.contenuto-giorno[data-giorno="${giorno}"]`
+  );
+
+  const elenco = sezione.querySelector("ul");
+  const ordineSalvato = ordiniEsercizi[giorno] || [];
+
+  const vociOrdinate = [...elenco.children].sort((prima, seconda) => {
+    const idPrima = prima.querySelector(".esercizio")?.dataset.esercizio;
+    const idSeconda = seconda.querySelector(".esercizio")?.dataset.esercizio;
+
+    const posizionePrima = ordineSalvato.indexOf(idPrima);
+    const posizioneSeconda = ordineSalvato.indexOf(idSeconda);
+
+    const valorePrima = posizionePrima === -1
+      ? Number.MAX_SAFE_INTEGER
+      : posizionePrima;
+
+    const valoreSeconda = posizioneSeconda === -1
+      ? Number.MAX_SAFE_INTEGER
+      : posizioneSeconda;
+
+    return valorePrima - valoreSeconda;
+  });
+
+  vociOrdinate.forEach((voce) => {
+    elenco.appendChild(voce);
+  });
+}
+
+function aggiungiManigliaOrdinamento(esercizio) {
+  const elementoLista = esercizio.closest("li");
+
+  if (elementoLista.querySelector(".maniglia-ordinamento")) {
+    return;
+  }
+
+  const maniglia = document.createElement("button");
+  maniglia.type = "button";
+  maniglia.className = "maniglia-ordinamento";
+  maniglia.textContent = "⠿";
+  maniglia.setAttribute("aria-label", "Trascina per cambiare ordine");
+
+  elementoLista.prepend(maniglia);
+
+  let elementoTrascinato = null;
+  let giornoTrascinato = null;
+
+  maniglia.addEventListener("pointerdown", (evento) => {
+    evento.preventDefault();
+
+    elementoTrascinato = elementoLista;
+    giornoTrascinato = esercizio
+      .closest(".contenuto-giorno")
+      .dataset.giorno;
+
+    elementoTrascinato.classList.add("esercizio-trascinato");
+
+    maniglia.setPointerCapture(evento.pointerId);
+  });
+
+  maniglia.addEventListener("pointermove", (evento) => {
+    if (!elementoTrascinato) {
+      return;
+    }
+
+    const elementoSottoDito = document.elementFromPoint(
+      evento.clientX,
+      evento.clientY
+    );
+
+    const possibileDestinazione = elementoSottoDito?.closest("li");
+
+    if (
+      !possibileDestinazione ||
+      possibileDestinazione === elementoTrascinato ||
+      possibileDestinazione.parentElement !== elementoTrascinato.parentElement
+    ) {
+      return;
+    }
+
+    const rettangolo = possibileDestinazione.getBoundingClientRect();
+    const inserisciDopo =
+      evento.clientY > rettangolo.top + rettangolo.height / 2;
+
+    possibileDestinazione.parentElement.insertBefore(
+      elementoTrascinato,
+      inserisciDopo
+        ? possibileDestinazione.nextSibling
+        : possibileDestinazione
+    );
+  });
+
+  function terminaTrascinamento() {
+    if (!elementoTrascinato) {
+      return;
+    }
+
+    elementoTrascinato.classList.remove("esercizio-trascinato");
+    salvaOrdineGiorno(giornoTrascinato);
+
+    elementoTrascinato = null;
+    giornoTrascinato = null;
+  }
+
+  maniglia.addEventListener("pointerup", terminaTrascinamento);
+  maniglia.addEventListener("pointercancel", terminaTrascinamento);
+}
+
+contenutiGiorno.forEach((contenuto) => {
+  applicaOrdineGiorno(contenuto.dataset.giorno);
+});
+
+tuttiEsercizi().forEach(aggiungiManigliaOrdinamento);
+
+const osservatoreOrdine = new MutationObserver(() => {
+  tuttiEsercizi().forEach(aggiungiManigliaOrdinamento);
+});
+
+osservatoreOrdine.observe(document.querySelector("main"), {
+  childList: true,
+  subtree: true
+});
+const sezioneStoricoCalendario = document.querySelector(
+  "#storicoAllenamenti"
+);
+
+sezioneStoricoCalendario.textContent = "";
+
+const titoloCalendario = document.createElement("h2");
+titoloCalendario.textContent = "Storico Workout";
+
+const intestazioneCalendario = document.createElement("div");
+intestazioneCalendario.className = "intestazione-calendario";
+
+const pulsanteMesePrecedente = document.createElement("button");
+pulsanteMesePrecedente.type = "button";
+pulsanteMesePrecedente.textContent = "←";
+
+const titoloMese = document.createElement("h3");
+
+const pulsanteMeseSuccessivo = document.createElement("button");
+pulsanteMeseSuccessivo.type = "button";
+pulsanteMeseSuccessivo.textContent = "→";
+
+intestazioneCalendario.appendChild(pulsanteMesePrecedente);
+intestazioneCalendario.appendChild(titoloMese);
+intestazioneCalendario.appendChild(pulsanteMeseSuccessivo);
+
+const giorniSettimana = document.createElement("div");
+giorniSettimana.className = "giorni-settimana";
+
+["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"].forEach((giorno) => {
+  const etichetta = document.createElement("span");
+  etichetta.textContent = giorno;
+  giorniSettimana.appendChild(etichetta);
+});
+
+const grigliaCalendario = document.createElement("div");
+grigliaCalendario.className = "griglia-calendario";
+
+const dettaglioCalendario = document.createElement("div");
+dettaglioCalendario.id = "dettaglioCalendario";
+dettaglioCalendario.textContent =
+  "Seleziona un giorno verde per vedere l'allenamento.";
+
+const pulsanteResetCalendario = document.createElement("button");
+pulsanteResetCalendario.type = "button";
+pulsanteResetCalendario.id = "resetCalendario";
+pulsanteResetCalendario.textContent = "Cancella storico allenamenti";
+
+sezioneStoricoCalendario.appendChild(titoloCalendario);
+sezioneStoricoCalendario.appendChild(intestazioneCalendario);
+sezioneStoricoCalendario.appendChild(giorniSettimana);
+sezioneStoricoCalendario.appendChild(grigliaCalendario);
+sezioneStoricoCalendario.appendChild(dettaglioCalendario);
+sezioneStoricoCalendario.appendChild(pulsanteResetCalendario);
+
+let meseVisualizzato = new Date();
+meseVisualizzato = new Date(
+  meseVisualizzato.getFullYear(),
+  meseVisualizzato.getMonth(),
+  1
+);
+
+function dataDaAllenamento(allenamento) {
+  if (allenamento.dataCalendario) {
+    const [anno, mese, giorno] = allenamento.dataCalendario
+      .split("-")
+      .map(Number);
+
+    return new Date(anno, mese - 1, giorno);
+  }
+
+  if (allenamento.dataISO) {
+    return new Date(allenamento.dataISO);
+  }
+
+  const mesiItaliani = {
+    gennaio: 0,
+    febbraio: 1,
+    marzo: 2,
+    aprile: 3,
+    maggio: 4,
+    giugno: 5,
+    luglio: 6,
+    agosto: 7,
+    settembre: 8,
+    ottobre: 9,
+    novembre: 10,
+    dicembre: 11
+  };
+
+  const corrispondenza = allenamento.data.match(
+    /(\d+)\s+([a-zà]+)\s+(\d{4})/i
+  );
+
+  if (!corrispondenza) {
+    return null;
+  }
+
+  return new Date(
+    Number(corrispondenza[3]),
+    mesiItaliani[corrispondenza[2].toLowerCase()],
+    Number(corrispondenza[1])
+  );
+}
+
+function chiaveData(data) {
+  const anno = data.getFullYear();
+  const mese = String(data.getMonth() + 1).padStart(2, "0");
+  const giorno = String(data.getDate()).padStart(2, "0");
+
+  return `${anno}-${mese}-${giorno}`;
+}
+
+function allenamentiDelGiorno(data) {
+  const chiave = chiaveData(data);
+
+  return storicoAllenamenti.filter((allenamento) => {
+    const dataAllenamento = dataDaAllenamento(allenamento);
+
+    return dataAllenamento && chiaveData(dataAllenamento) === chiave;
+  });
+}
+
+function progressoPeso(allenamentoCorrente, pesoCorrente) {
+  const cronologia = storicoAllenamenti
+    .slice()
+    .reverse();
+
+  const indiceCorrente = cronologia.indexOf(allenamentoCorrente);
+
+  for (let indice = indiceCorrente - 1; indice >= 0; indice -= 1) {
+    const allenamentoPrecedente = cronologia[indice];
+
+    const pesoPrecedente = (allenamentoPrecedente.pesi || []).find(
+      (peso) => peso.esercizio === pesoCorrente.esercizio
+    );
+
+    if (pesoPrecedente) {
+      return Number(pesoCorrente.peso) - Number(pesoPrecedente.peso);
+    }
+  }
+
+  return null;
+}
+
+function mostraDettaglioCalendario(data) {
+  dettaglioCalendario.textContent = "";
+
+  const allenamenti = allenamentiDelGiorno(data);
+
+  if (allenamenti.length === 0) {
+    dettaglioCalendario.textContent =
+      "Nessun allenamento registrato in questo giorno.";
+    return;
+  }
+
+  const titolo = document.createElement("h3");
+
+  titolo.textContent = data.toLocaleDateString("it-IT", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  });
+
+  dettaglioCalendario.appendChild(titolo);
+
+  allenamenti.forEach((allenamento) => {
+    const scheda = document.createElement("section");
+    scheda.className = "scheda-allenamento-calendario";
+
+    const nomeGiorno = document.createElement("h4");
+    nomeGiorno.textContent = `Giorno ${allenamento.giorno}`;
+
+    scheda.appendChild(nomeGiorno);
+
+    if (allenamento.durataSecondi) {
+      const durata = document.createElement("p");
+      durata.textContent =
+        `Durata: ${formattaDurataWorkout(allenamento.durataSecondi)}`;
+
+      scheda.appendChild(durata);
+    }
+
+    if (!allenamento.pesi || allenamento.pesi.length === 0) {
+      const nessunPeso = document.createElement("p");
+      nessunPeso.textContent = "Nessun peso registrato.";
+
+      scheda.appendChild(nessunPeso);
+    } else {
+      const elencoPesi = document.createElement("ul");
+
+      allenamento.pesi.forEach((peso) => {
+        const voce = document.createElement("li");
+        const differenza = progressoPeso(allenamento, peso);
+
+        let testo = `${peso.esercizio}: ${peso.peso} kg`;
+        const ripetizioni = (peso.ripetizioni || [])
+  .map((serie) => `S${serie.serie}: ${serie.ripetizioni}`)
+  .join(" · ");
+
+if (ripetizioni) {
+  testo += ` — ${ripetizioni} ripetizioni`;
+}
+
+        if (differenza !== null) {
+          const segno = differenza > 0 ? "+" : "";
+
+          testo += ` (${segno}${differenza} kg rispetto alla volta precedente)`;
+        } else {
+          testo += " (primo dato registrato)";
+        }
+
+        voce.textContent = testo;
+        elencoPesi.appendChild(voce);
+      });
+
+      scheda.appendChild(elencoPesi);
+    }
+
+    if (allenamento.cardio && allenamento.cardio.length > 0) {
+  const titoloCardio = document.createElement("h5");
+  titoloCardio.textContent = "Esercizi cardio";
+
+  const elencoCardio = document.createElement("ul");
+
+  allenamento.cardio.forEach((cardio) => {
+    const voce = document.createElement("li");
+    voce.textContent =
+      `${cardio.esercizio}: ${formattaDurataWorkout(cardio.durataSecondi)}`;
+
+    elencoCardio.appendChild(voce);
+  });
+
+  scheda.appendChild(titoloCardio);
+  scheda.appendChild(elencoCardio);
+}
+    if (allenamento.note && allenamento.note.length > 0) {
+  const titoloNote = document.createElement("h5");
+  titoloNote.textContent = "Note e considerazioni";
+
+  const elencoNote = document.createElement("ul");
+
+  allenamento.note.forEach((nota) => {
+    const voce = document.createElement("li");
+    voce.textContent = `${nota.esercizio}: ${nota.testo}`;
+
+    elencoNote.appendChild(voce);
+  });
+
+  scheda.appendChild(titoloNote);
+  scheda.appendChild(elencoNote);
+}
+    dettaglioCalendario.appendChild(scheda);
+  });
+}
+
+function aggiornaCalendarioStorico() {
+  grigliaCalendario.textContent = "";
+
+  titoloMese.textContent = meseVisualizzato.toLocaleDateString("it-IT", {
+    month: "long",
+    year: "numeric"
+  });
+
+  const anno = meseVisualizzato.getFullYear();
+  const mese = meseVisualizzato.getMonth();
+  const primoGiorno = new Date(anno, mese, 1);
+  const ultimoGiorno = new Date(anno, mese + 1, 0);
+
+  const spaziVuoti = (primoGiorno.getDay() + 6) % 7;
+
+  for (let indice = 0; indice < spaziVuoti; indice += 1) {
+    const spazio = document.createElement("div");
+    spazio.className = "giorno-vuoto";
+    grigliaCalendario.appendChild(spazio);
+  }
+
+  for (let numero = 1; numero <= ultimoGiorno.getDate(); numero += 1) {
+    const data = new Date(anno, mese, numero);
+    const allenamenti = allenamentiDelGiorno(data);
+
+    const pulsanteGiorno = document.createElement("button");
+    pulsanteGiorno.type = "button";
+    pulsanteGiorno.className = "giorno-calendario";
+    pulsanteGiorno.textContent = numero;
+
+    if (allenamenti.length > 0) {
+      pulsanteGiorno.classList.add("giorno-con-allenamento");
+      pulsanteGiorno.title = "Visualizza allenamento";
+
+      pulsanteGiorno.addEventListener("click", () => {
+        document.querySelectorAll(".giorno-calendario").forEach((giorno) => {
+          giorno.classList.remove("giorno-selezionato");
+        });
+
+        pulsanteGiorno.classList.add("giorno-selezionato");
+        mostraDettaglioCalendario(data);
+      });
+    } else {
+      pulsanteGiorno.disabled = true;
+    }
+
+    grigliaCalendario.appendChild(pulsanteGiorno);
+  }
+}
+
+pulsanteMesePrecedente.addEventListener("click", () => {
+  meseVisualizzato = new Date(
+    meseVisualizzato.getFullYear(),
+    meseVisualizzato.getMonth() - 1,
+    1
+  );
+
+  aggiornaCalendarioStorico();
+});
+
+pulsanteMeseSuccessivo.addEventListener("click", () => {
+  meseVisualizzato = new Date(
+    meseVisualizzato.getFullYear(),
+    meseVisualizzato.getMonth() + 1,
+    1
+  );
+
+  aggiornaCalendarioStorico();
+});
+
+pulsanteResetCalendario.addEventListener("click", () => {
+  const conferma = window.confirm(
+    "Vuoi cancellare definitivamente tutto lo storico degli allenamenti?"
+  );
+
+  if (!conferma) {
+    return;
+  }
+
+  storicoAllenamenti = [];
+  localStorage.removeItem(chiaveStorico);
+
+  aggiornaSelettoreGrafico();
+  aggiornaCalendarioStorico();
+
+  dettaglioCalendario.textContent =
+    "Seleziona un giorno verde per vedere l'allenamento.";
+});
+
+aggiornaCalendarioStorico();
+const chiaveNoteEsercizi = "noteEsercizi";
+let noteEsercizi = leggiDatiSalvati(chiaveNoteEsercizi, {});
+
+if (typeof noteEsercizi !== "object" || noteEsercizi === null) {
+  noteEsercizi = {};
+}
+
+function salvaNoteEsercizi() {
+  localStorage.setItem(
+    chiaveNoteEsercizi,
+    JSON.stringify(noteEsercizi)
+  );
+}
+
+function chiaveNota(esercizio) {
+  const giorno = esercizio.closest(".contenuto-giorno").dataset.giorno;
+
+  return `${giorno}-${esercizio.dataset.esercizio}`;
+}
+
+function noteDelGiorno(giorno) {
+  return eserciziDelGiorno(giorno)
+    .map((esercizio) => {
+      const testo = noteEsercizi[chiaveNota(esercizio)] || "";
+
+      return {
+        esercizio: nomeDaEsercizio(esercizio),
+        testo: testo.trim()
+      };
+    })
+    .filter((nota) => nota.testo !== "");
+}
+
+function rimuoviNoteGiorno(giorno) {
+  eserciziDelGiorno(giorno).forEach((esercizio) => {
+    delete noteEsercizi[chiaveNota(esercizio)];
+
+    const campoNota = esercizio
+      .closest("li")
+      .querySelector(".campo-nota-esercizio");
+
+    if (campoNota) {
+      campoNota.value = "";
+      campoNota.hidden = true;
+    }
+  });
+
+  salvaNoteEsercizi();
+}
+
+function trovaNotaSettimanaPrecedente(esercizio) {
+  const oggi = new Date();
+  const limiteMinimo = new Date(oggi);
+  const limiteMassimo = new Date(oggi);
+
+  limiteMinimo.setDate(oggi.getDate() - 10);
+  limiteMassimo.setDate(oggi.getDate() - 5);
+
+  const nome = nomeDaEsercizio(esercizio);
+
+  return storicoAllenamenti.find((allenamento) => {
+    const dataAllenamento = dataDaAllenamento(allenamento);
+
+    if (
+      !dataAllenamento ||
+      dataAllenamento < limiteMinimo ||
+      dataAllenamento > limiteMassimo
+    ) {
+      return false;
+    }
+
+    return (allenamento.note || []).some(
+      (nota) => nota.esercizio === nome
+    );
+  });
+}
+
+function aggiungiControlliNote(esercizio) {
+  const elementoLista = esercizio.closest("li");
+
+  if (elementoLista.querySelector(".nota-esercizio")) {
+    return;
+  }
+
+  const contenitore = document.createElement("div");
+  contenitore.className = "nota-esercizio";
+
+  const pulsanteNota = document.createElement("button");
+  pulsanteNota.type = "button";
+  pulsanteNota.className = "pulsante-nota-esercizio";
+  pulsanteNota.textContent = "Aggiungi nota";
+
+  const campoNota = document.createElement("textarea");
+  campoNota.className = "campo-nota-esercizio";
+  campoNota.placeholder =
+    "Esempio: ultima serie difficile, aumentare peso, tecnica da migliorare.";
+  campoNota.rows = 3;
+  campoNota.hidden = true;
+  campoNota.value = noteEsercizi[chiaveNota(esercizio)] || "";
+
+  pulsanteNota.addEventListener("click", () => {
+    campoNota.hidden = !campoNota.hidden;
+
+    if (!campoNota.hidden) {
+      campoNota.focus();
+    }
+  });
+
+  campoNota.addEventListener("input", () => {
+    noteEsercizi[chiaveNota(esercizio)] = campoNota.value;
+    salvaNoteEsercizi();
+  });
+
+  const allenamentoPrecedente = trovaNotaSettimanaPrecedente(esercizio);
+
+  if (allenamentoPrecedente) {
+    const notaPrecedente = (allenamentoPrecedente.note || []).find(
+      (nota) => nota.esercizio === nomeDaEsercizio(esercizio)
+    );
+
+    if (notaPrecedente) {
+      const promemoria = document.createElement("p");
+      promemoria.className = "promemoria-nota";
+
+      promemoria.textContent =
+        `Promemoria della settimana scorsa: ${notaPrecedente.testo}`;
+
+      contenitore.appendChild(promemoria);
+    }
+  }
+
+  contenitore.appendChild(pulsanteNota);
+  contenitore.appendChild(campoNota);
+
+  const contenitorePeso = elementoLista.querySelector(".contenitore-peso");
+
+  elementoLista.insertBefore(contenitore, contenitorePeso);
+}
+
+tuttiEsercizi().forEach(aggiungiControlliNote);
+
+const osservatoreNote = new MutationObserver(() => {
+  tuttiEsercizi().forEach(aggiungiControlliNote);
+});
+
+osservatoreNote.observe(document.querySelector("main"), {
+  childList: true,
+  subtree: true
+});
+const chiaveRipetizioniEseguite = "ripetizioniEseguite";
+let ripetizioniEseguite = leggiDatiSalvati(
+  chiaveRipetizioniEseguite,
+  {}
+);
+
+if (
+  typeof ripetizioniEseguite !== "object" ||
+  ripetizioniEseguite === null
+) {
+  ripetizioniEseguite = {};
+}
+
+function salvaRipetizioniEseguite() {
+  localStorage.setItem(
+    chiaveRipetizioniEseguite,
+    JSON.stringify(ripetizioniEseguite)
+  );
+}
+
+function chiaveRipetizioni(esercizio, numeroSerie) {
+  const giorno = esercizio.closest(".contenuto-giorno").dataset.giorno;
+
+  return `${giorno}-${esercizio.dataset.esercizio}-${numeroSerie}`;
+}
+
+function ripetizioniDelEsercizio(esercizio) {
+  const numeroSerie = numeroSerieEsercizio(esercizio);
+  const risultati = [];
+
+  for (let serie = 1; serie <= numeroSerie; serie += 1) {
+    const valore = ripetizioniEseguite[
+      chiaveRipetizioni(esercizio, serie)
+    ];
+
+    if (valore !== undefined && valore !== "") {
+      risultati.push({
+        serie: serie,
+        ripetizioni: valore
+      });
+    }
+  }
+
+  return risultati;
+}
+
+function rimuoviRipetizioniGiorno(giorno) {
+  eserciziDelGiorno(giorno).forEach((esercizio) => {
+    const numeroSerie = numeroSerieEsercizio(esercizio);
+
+    for (let serie = 1; serie <= numeroSerie; serie += 1) {
+      delete ripetizioniEseguite[
+        chiaveRipetizioni(esercizio, serie)
+      ];
+    }
+
+    esercizio
+      .closest("li")
+      .querySelectorAll(".campo-ripetizioni-serie")
+      .forEach((campo) => {
+        campo.value = "";
+      });
+  });
+
+  salvaRipetizioniEseguite();
+}
+
+function aggiungiCampiRipetizioni(esercizio) {
+  const elementoLista = esercizio.closest("li");
+  const numeroSerie = numeroSerieEsercizio(esercizio);
+
+  const contenitoreEsistente = elementoLista.querySelector(
+    ".ripetizioni-esercizio"
+  );
+
+  if (
+    contenitoreEsistente &&
+    Number(contenitoreEsistente.dataset.numeroSerie) === numeroSerie
+  ) {
+    return;
+  }
+
+  if (contenitoreEsistente) {
+    contenitoreEsistente.remove();
+  }
+
+  const contenitore = document.createElement("div");
+  contenitore.className = "ripetizioni-esercizio";
+  contenitore.dataset.numeroSerie = numeroSerie;
+
+  const titolo = document.createElement("span");
+  titolo.textContent = "Ripetizioni eseguite:";
+
+  contenitore.appendChild(titolo);
+
+  for (let serie = 1; serie <= numeroSerie; serie += 1) {
+    const riga = document.createElement("label");
+    riga.className = "riga-ripetizioni-serie";
+
+    const testo = document.createElement("span");
+    testo.textContent = `Serie ${serie}`;
+
+    const campo = document.createElement("input");
+    campo.type = "number";
+    campo.min = "0";
+    campo.step = "1";
+    campo.inputMode = "numeric";
+    campo.className = "campo-ripetizioni-serie";
+    campo.placeholder = "rip.";
+    campo.value = ripetizioniEseguite[
+      chiaveRipetizioni(esercizio, serie)
+    ] || "";
+
+    campo.addEventListener("input", () => {
+      const chiave = chiaveRipetizioni(esercizio, serie);
+
+      if (campo.value === "") {
+        delete ripetizioniEseguite[chiave];
+      } else {
+        ripetizioniEseguite[chiave] = campo.value;
+      }
+
+      salvaRipetizioniEseguite();
+    });
+
+    riga.appendChild(testo);
+    riga.appendChild(campo);
+    contenitore.appendChild(riga);
+  }
+
+  const contenitoreNote = elementoLista.querySelector(".nota-esercizio");
+  const contenitorePeso = elementoLista.querySelector(".contenitore-peso");
+
+  elementoLista.insertBefore(
+    contenitore,
+    contenitoreNote || contenitorePeso
+  );
+}
+
+tuttiEsercizi().forEach(aggiungiCampiRipetizioni);
+
+const osservatoreRipetizioni = new MutationObserver(() => {
+  tuttiEsercizi().forEach(aggiungiCampiRipetizioni);
+});
+
+osservatoreRipetizioni.observe(document.querySelector("main"), {
+  childList: true,
+  subtree: true
+});
+const chiaveGiorniPersonalizzati = "giorniPersonalizzati";
+const chiaveGiorniEliminati = "giorniEliminati";
+
+let giorniPersonalizzati = leggiDatiSalvati(
+  chiaveGiorniPersonalizzati,
+  []
+);
+
+let giorniEliminati = leggiDatiSalvati(
+  chiaveGiorniEliminati,
+  []
+);
+
+if (!Array.isArray(giorniPersonalizzati)) {
+  giorniPersonalizzati = [];
+}
+
+if (!Array.isArray(giorniEliminati)) {
+  giorniEliminati = [];
+}
+
+const contenitoreSelettoriGiorno = document.querySelector(
+  ".selettore-giorni"
+);
+
+function salvaGiorniPersonalizzati() {
+  localStorage.setItem(
+    chiaveGiorniPersonalizzati,
+    JSON.stringify(giorniPersonalizzati)
+  );
+}
+
+function salvaGiorniEliminati() {
+  localStorage.setItem(
+    chiaveGiorniEliminati,
+    JSON.stringify(giorniEliminati)
+  );
+}
+
+function tuttiIContenutiGiorno() {
+  return [...document.querySelectorAll(".contenuto-giorno")];
+}
+
+function tuttiISelettoriGiorno() {
+  return [...document.querySelectorAll(".selettore-giorno")];
+}
+
+function mostraGiornoDinamico(giornoScelto) {
+  tuttiISelettoriGiorno().forEach((pulsante) => {
+    pulsante.classList.toggle(
+      "giorno-attivo",
+      pulsante.dataset.giorno === giornoScelto
+    );
+  });
+
+  tuttiIContenutiGiorno().forEach((contenuto) => {
+    contenuto.hidden = contenuto.dataset.giorno !== giornoScelto;
+  });
+}
+
+function aggiungiGestioneGiorno(pulsante) {
+  if (pulsante.dataset.gestioneGiorno === "si") {
+    return;
+  }
+
+  pulsante.dataset.gestioneGiorno = "si";
+
+  let timerPressione;
+  let pressioneLunga = false;
+
+  pulsante.addEventListener("pointerdown", () => {
+    pressioneLunga = false;
+
+    timerPressione = window.setTimeout(() => {
+      pressioneLunga = true;
+
+      eliminaGiorno(pulsante.dataset.giorno);
+    }, 700);
+  });
+
+  ["pointerup", "pointercancel", "pointerleave"].forEach((evento) => {
+    pulsante.addEventListener(evento, () => {
+      clearTimeout(timerPressione);
+    });
+  });
+
+  pulsante.addEventListener("click", (evento) => {
+    if (pressioneLunga) {
+      evento.preventDefault();
+      evento.stopImmediatePropagation();
+      return;
+    }
+
+    mostraGiornoDinamico(pulsante.dataset.giorno);
+  }, true);
+}
+
+function creaPulsanteGiorno(giorno, nome) {
+  const pulsante = document.createElement("button");
+
+  pulsante.type = "button";
+  pulsante.className = "selettore-giorno";
+  pulsante.dataset.giorno = giorno;
+  pulsante.textContent = nome;
+
+  contenitoreSelettoriGiorno.insertBefore(
+    pulsante,
+    pulsanteAggiungiGiorno
+  );
+
+  aggiungiGestioneGiorno(pulsante);
+
+  return pulsante;
+}
+
+function completaTutteLeSerie(giorno) {
+  eserciziDelGiorno(giorno).forEach((esercizio) => {
+    const chiave = chiaveSerie(esercizio);
+    const numeroSerie = numeroSerieEsercizio(esercizio);
+
+    serieCompletate[chiave] = Array.from(
+      { length: numeroSerie },
+      (_, indice) => indice + 1
+    );
+
+    esercizio.checked = true;
+    aggiornaAspettoSerie(esercizio);
+  });
+
+  salvaSerieCompletate();
+  aggiornaStatoGiorno(giorno);
+  finalizzaGiornoAutomaticamente(giorno);
+}
+
+function creaContenutoGiorno(giorno, nome) {
+  const sezione = document.createElement("section");
+
+  sezione.className = "contenuto-giorno";
+  sezione.dataset.giorno = giorno;
+  sezione.hidden = true;
+
+  const titolo = document.createElement("h2");
+  titolo.textContent = nome;
+
+  const elenco = document.createElement("ul");
+
+  const pulsanteCompleta = document.createElement("button");
+  pulsanteCompleta.type = "button";
+  pulsanteCompleta.className = "completa-giorno";
+  pulsanteCompleta.dataset.giorno = giorno;
+  pulsanteCompleta.textContent = "Completa tutti gli esercizi";
+
+  pulsanteCompleta.addEventListener("click", (evento) => {
+    evento.preventDefault();
+    completaTutteLeSerie(giorno);
+  });
+
+  sezione.appendChild(titolo);
+  sezione.appendChild(elenco);
+  sezione.appendChild(pulsanteCompleta);
+
+  document.querySelector("main").appendChild(sezione);
+
+  aggiungiPulsanteNuovoEsercizio(sezione);
+
+  eserciziPersonalizzati
+    .filter((esercizio) => esercizio.giorno === giorno)
+    .forEach((esercizio) => {
+      const riga = creaRigaEsercizio(esercizio);
+
+      elenco.appendChild(riga);
+      inizializzaEsercizio(riga.querySelector(".esercizio"));
+    });
+
+  applicaOrdineGiorno(giorno);
+
+  return sezione;
+}
+
+function creaGiornoDinamico(giorno, nome) {
+  if (
+    document.querySelector(
+      `.contenuto-giorno[data-giorno="${giorno}"]`
+    )
+  ) {
+    return;
+  }
+
+  creaPulsanteGiorno(giorno, nome);
+  creaContenutoGiorno(giorno, nome);
+}
+
+function rimuoviDatiDelGiorno(giorno) {
+  const prefisso = `${giorno}-`;
+
+  delete allenamentiSalvati[giorno];
+  delete ordiniEsercizi[giorno];
+
+  Object.keys(pesiUsati).forEach((chiave) => {
+    if (chiave.startsWith(prefisso)) {
+      delete pesiUsati[chiave];
+    }
+  });
+
+  Object.keys(modificheScheda).forEach((chiave) => {
+    if (chiave.startsWith(prefisso)) {
+      delete modificheScheda[chiave];
+    }
+  });
+
+  Object.keys(serieCompletate).forEach((chiave) => {
+    if (chiave.startsWith(prefisso)) {
+      delete serieCompletate[chiave];
+    }
+  });
+
+  Object.keys(noteEsercizi).forEach((chiave) => {
+    if (chiave.startsWith(prefisso)) {
+      delete noteEsercizi[chiave];
+    }
+  });
+
+  Object.keys(ripetizioniEseguite).forEach((chiave) => {
+    if (chiave.startsWith(prefisso)) {
+      delete ripetizioniEseguite[chiave];
+    }
+  });
+
+  eserciziPersonalizzati = eserciziPersonalizzati.filter(
+    (esercizio) => esercizio.giorno !== giorno
+  );
+
+  salvaAllenamenti();
+  salvaOrdiniEsercizi();
+  salvaPesiUsati();
+  salvaModificheScheda();
+  salvaSerieCompletate();
+  salvaNoteEsercizi();
+  salvaRipetizioniEseguite();
+  salvaEserciziPersonalizzati();
+}
+
+function eliminaGiorno(giorno) {
+  if (tuttiIContenutiGiorno().length <= 1) {
+    window.alert("Deve rimanere almeno un Giorno di allenamento.");
+    return;
+  }
+
+  const conferma = window.confirm(
+    `Vuoi eliminare il Giorno ${giorno}? Gli esercizi e i dati correnti di questo Giorno verranno rimossi. Lo storico degli allenamenti resterà invariato.`
+  );
+
+  if (!conferma) {
+    return;
+  }
+
+  const sezione = document.querySelector(
+    `.contenuto-giorno[data-giorno="${giorno}"]`
+  );
+
+  const pulsante = document.querySelector(
+    `.selettore-giorno[data-giorno="${giorno}"]`
+  );
+
+  const eraPersonalizzato = giorniPersonalizzati.some(
+    (giornoSalvato) => giornoSalvato.id === giorno
+  );
+
+  if (eraPersonalizzato) {
+    giorniPersonalizzati = giorniPersonalizzati.filter(
+      (giornoSalvato) => giornoSalvato.id !== giorno
+    );
+
+    salvaGiorniPersonalizzati();
+  } else if (!giorniEliminati.includes(giorno)) {
+    giorniEliminati.push(giorno);
+    salvaGiorniEliminati();
+  }
+
+  rimuoviDatiDelGiorno(giorno);
+
+  sezione.remove();
+  pulsante.remove();
+
+  mostraEserciziRimossi();
+
+  const primoGiornoRimasto =
+    tuttiISelettoriGiorno()[0]?.dataset.giorno;
+
+  if (primoGiornoRimasto) {
+    mostraGiornoDinamico(primoGiornoRimasto);
+  }
+}
+
+function prossimoNumeroGiorno() {
+  const numeri = tuttiIContenutiGiorno()
+    .map((contenuto) => Number(contenuto.dataset.giorno))
+    .filter(Number.isFinite);
+
+  return String(Math.max(...numeri, 0) + 1);
+}
+
+const pulsanteAggiungiGiorno = document.createElement("button");
+pulsanteAggiungiGiorno.type = "button";
+pulsanteAggiungiGiorno.className = "aggiungi-giorno";
+pulsanteAggiungiGiorno.textContent = "+";
+pulsanteAggiungiGiorno.setAttribute(
+  "aria-label",
+  "Aggiungi un Giorno di allenamento"
+);
+
+pulsanteAggiungiGiorno.addEventListener("click", () => {
+  const nuovoGiorno = prossimoNumeroGiorno();
+  const nome = `Giorno ${nuovoGiorno}`;
+
+  giorniPersonalizzati.push({
+    id: nuovoGiorno,
+    nome: nome
+  });
+
+  salvaGiorniPersonalizzati();
+  creaGiornoDinamico(nuovoGiorno, nome);
+  mostraGiornoDinamico(nuovoGiorno);
+});
+
+contenitoreSelettoriGiorno.appendChild(pulsanteAggiungiGiorno);
+
+tuttiISelettoriGiorno().forEach(aggiungiGestioneGiorno);
+
+giorniEliminati.forEach((giorno) => {
+  document.querySelector(
+    `.contenuto-giorno[data-giorno="${giorno}"]`
+  )?.remove();
+
+  document.querySelector(
+    `.selettore-giorno[data-giorno="${giorno}"]`
+  )?.remove();
+});
+
+giorniPersonalizzati.forEach((giorno) => {
+  creaGiornoDinamico(giorno.id, giorno.nome);
+});
+
+function mostraEserciziRimossiDinamico() {
+  listaRimossi.textContent = "";
+
+  if (eserciziRimossi.length === 0) {
+    const voceVuota = document.createElement("li");
+    voceVuota.textContent = "Nessun esercizio nel cestino.";
+    listaRimossi.appendChild(voceVuota);
+    return;
+  }
+
+  eserciziRimossi.forEach((esercizioRimosso) => {
+    const voce = document.createElement("li");
+
+    const testo = document.createElement("strong");
+    testo.textContent = esercizioRimosso.nome;
+
+    const dettagli = document.createElement("span");
+    dettagli.textContent =
+      ` — ${esercizioRimosso.serie} — recupero ${esercizioRimosso.recupero}`;
+
+    const selettoreGiorno = document.createElement("select");
+    selettoreGiorno.className = "selettore-ripristino";
+
+    tuttiIContenutiGiorno().forEach((contenuto) => {
+      const giorno = contenuto.dataset.giorno;
+
+      const opzione = document.createElement("option");
+      opzione.value = giorno;
+      opzione.textContent = `Ripristina nel Giorno ${giorno}`;
+
+      selettoreGiorno.appendChild(opzione);
+    });
+
+    const pulsanteRipristina = document.createElement("button");
+    pulsanteRipristina.type = "button";
+    pulsanteRipristina.className = "ripristina-esercizio";
+    pulsanteRipristina.textContent = "Ripristina";
+
+    pulsanteRipristina.addEventListener("click", () => {
+      const giornoScelto = selettoreGiorno.value;
+
+      eserciziPersonalizzati.push({
+        id: `personalizzato-${Date.now()}`,
+        giorno: giornoScelto,
+        nome: esercizioRimosso.nome,
+        serie: esercizioRimosso.serie,
+        recupero: esercizioRimosso.recupero
+      });
+
+      eserciziRimossi = eserciziRimossi.filter((esercizio) => {
+        return !(
+          esercizio.id === esercizioRimosso.id &&
+          esercizio.giorno === esercizioRimosso.giorno
+        );
+      });
+
+      salvaEserciziPersonalizzati();
+      salvaEserciziRimossi();
+
+      window.location.reload();
+    });
+
+    voce.appendChild(testo);
+    voce.appendChild(dettagli);
+    voce.appendChild(document.createElement("br"));
+    voce.appendChild(selettoreGiorno);
+    voce.appendChild(pulsanteRipristina);
+
+    listaRimossi.appendChild(voce);
+  });
+}
+
+mostraEserciziRimossi = mostraEserciziRimossiDinamico;
+mostraEserciziRimossi();
+const chiaveDurateCardio = "durateCardio";
+const chiaveCardioInCorso = "cardioInCorso";
+
+let durateCardio = leggiDatiSalvati(chiaveDurateCardio, {});
+let cardioInCorso = leggiDatiSalvati(chiaveCardioInCorso, null);
+
+if (typeof durateCardio !== "object" || durateCardio === null) {
+  durateCardio = {};
+}
+
+function tipoEsercizio(esercizio) {
+  const giorno = esercizio.closest(".contenuto-giorno").dataset.giorno;
+
+  const esercizioSalvato = eserciziPersonalizzati.find((elemento) => {
+    return (
+      elemento.giorno === giorno &&
+      elemento.id === esercizio.dataset.esercizio
+    );
+  });
+
+  return esercizioSalvato?.tipo || "pesistica";
+}
+
+function chiaveCardio(esercizio) {
+  const giorno = esercizio.closest(".contenuto-giorno").dataset.giorno;
+
+  return `${giorno}-${esercizio.dataset.esercizio}`;
+}
+
+function salvaDurateCardio() {
+  localStorage.setItem(
+    chiaveDurateCardio,
+    JSON.stringify(durateCardio)
+  );
+}
+
+function risultatiCardioDelGiorno(giorno) {
+  return eserciziDelGiorno(giorno)
+    .filter((esercizio) => tipoEsercizio(esercizio) === "cardio")
+    .map((esercizio) => {
+      const durataSecondi = durateCardio[chiaveCardio(esercizio)];
+
+      return {
+        esercizio: nomeDaEsercizio(esercizio),
+        durataSecondi: durataSecondi || 0
+      };
+    })
+    .filter((cardio) => cardio.durataSecondi > 0);
+}
+
+function rimuoviDurateCardioGiorno(giorno) {
+  eserciziDelGiorno(giorno)
+    .filter((esercizio) => tipoEsercizio(esercizio) === "cardio")
+    .forEach((esercizio) => {
+      delete durateCardio[chiaveCardio(esercizio)];
+
+      const durata = esercizio
+        .closest("li")
+        .querySelector(".durata-cardio");
+
+      if (durata) {
+        durata.textContent = "Durata: non registrata";
+      }
+    });
+
+  salvaDurateCardio();
+}
+
+function aggiornaInterfacciaCardio(esercizio) {
+  const elementoLista = esercizio.closest("li");
+  const pulsante = elementoLista.querySelector(".avvia-cardio");
+  const durata = elementoLista.querySelector(".durata-cardio");
+  const chiave = chiaveCardio(esercizio);
+
+  const cardioAttivo = cardioInCorso &&
+    cardioInCorso.chiave === chiave;
+
+  if (cardioAttivo) {
+    const secondi = Math.floor(
+      (Date.now() - cardioInCorso.iniziato) / 1000
+    );
+
+    pulsante.textContent = "Termina cardio";
+    durata.textContent =
+      `Durata in corso: ${formattaDurataWorkout(secondi)}`;
+
+    return;
+  }
+
+  pulsante.textContent = "Avvia timer";
+
+  const durataSalvata = durateCardio[chiave];
+
+  durata.textContent = durataSalvata
+    ? `Durata: ${formattaDurataWorkout(durataSalvata)}`
+    : "Durata: non registrata";
+}
+
+function configuraCardio(esercizio) {
+  if (tipoEsercizio(esercizio) !== "cardio") {
+    return;
+  }
+
+  const elementoLista = esercizio.closest("li");
+
+  if (elementoLista.dataset.cardioConfigurato === "si") {
+    return;
+  }
+
+  elementoLista.dataset.cardioConfigurato = "si";
+  elementoLista.classList.add("esercizio-cardio");
+
+  elementoLista.querySelector(".controlli-serie")?.remove();
+  elementoLista.querySelector(".ripetizioni-esercizio")?.remove();
+  elementoLista.querySelector(".contenitore-peso")?.remove();
+  elementoLista.querySelector(".modifica-esercizio")?.remove();
+  elementoLista.querySelector(".avvia-recupero")?.remove();
+
+  const etichetta = esercizio.closest("label");
+
+  [...etichetta.childNodes]
+    .filter((nodo) => nodo.nodeType === Node.TEXT_NODE)
+    .forEach((nodo) => {
+      nodo.textContent = "";
+    });
+
+  const descrizione = document.createElement("span");
+  descrizione.className = "descrizione-cardio";
+  descrizione.textContent = "Esercizio cardio";
+
+  const pulsante = document.createElement("button");
+  pulsante.type = "button";
+  pulsante.className = "avvia-cardio";
+
+  const durata = document.createElement("p");
+  durata.className = "durata-cardio";
+
+  pulsante.addEventListener("click", () => {
+    const chiave = chiaveCardio(esercizio);
+
+    if (cardioInCorso && cardioInCorso.chiave === chiave) {
+      const secondi = Math.floor(
+        (Date.now() - cardioInCorso.iniziato) / 1000
+      );
+
+      durateCardio[chiave] = secondi;
+      salvaDurateCardio();
+
+      cardioInCorso = null;
+      localStorage.removeItem(chiaveCardioInCorso);
+
+      esercizio.checked = true;
+      esercizio.dispatchEvent(new Event("change"));
+
+      aggiornaInterfacciaCardio(esercizio);
+      return;
+    }
+
+    cardioInCorso = {
+      chiave: chiave,
+      iniziato: Date.now()
+    };
+
+    localStorage.setItem(
+      chiaveCardioInCorso,
+      JSON.stringify(cardioInCorso)
+    );
+
+    aggiornaInterfacciaCardio(esercizio);
+  });
+
+  etichetta.appendChild(descrizione);
+
+  elementoLista.appendChild(pulsante);
+  elementoLista.appendChild(durata);
+
+  aggiornaInterfacciaCardio(esercizio);
+}
+
+function aggiornaTimerCardioVisibile() {
+  tuttiEsercizi()
+    .filter((esercizio) => tipoEsercizio(esercizio) === "cardio")
+    .forEach(aggiornaInterfacciaCardio);
+}
+
+setInterval(aggiornaTimerCardioVisibile, 1000);
+
+function creaNuovoEsercizio(sezione, tipo) {
+  const giorno = sezione.dataset.giorno;
+
+  const nome = window.prompt(
+    tipo === "cardio"
+      ? "Nome dell'esercizio cardio:"
+      : "Nome dell'esercizio di pesistica:"
+  );
+
+  if (nome === null || !nome.trim()) {
+    return;
+  }
+
+  let serie = "";
+  let recupero = "";
+
+  if (tipo === "pesistica") {
+    serie = window.prompt(
+      "Serie e ripetizioni:",
+      "3 serie × 10 ripetizioni"
+    );
+
+    if (serie === null || !serie.trim()) {
+      return;
+    }
+
+    recupero = window.prompt(
+      "Recupero (esempio: 1 min e 30 sec):",
+      "1 min"
+    );
+
+    if (recupero === null || !recupero.trim()) {
+      return;
+    }
+
+    if (secondiDalRecupero(recupero) === null) {
+      window.alert(
+        "Usa un formato come: 1 min, 30 sec o 1 min e 30 sec."
+      );
+      return;
+    }
+  }
+
+  const nuovoEsercizio = {
+    id: `personalizzato-${Date.now()}`,
+    giorno: giorno,
+    nome: nome.trim(),
+    serie: tipo === "pesistica" ? serie.trim() : "Cardio",
+    recupero: tipo === "pesistica" ? recupero.trim() : "",
+    tipo: tipo
+  };
+
+  eserciziPersonalizzati.push(nuovoEsercizio);
+  salvaEserciziPersonalizzati();
+
+  const elenco = sezione.querySelector("ul");
+  const riga = creaRigaEsercizio(nuovoEsercizio);
+  const esercizio = riga.querySelector(".esercizio");
+
+  elenco.appendChild(riga);
+  inizializzaEsercizio(esercizio);
+
+  if (tipo === "cardio") {
+    window.setTimeout(() => {
+      configuraCardio(esercizio);
+    }, 0);
+  }
+
+  aggiornaPulsanteCompleta(giorno);
+}
+
+function aggiungiSceltaTipoEsercizio(sezione) {
+  sezione.querySelectorAll(".aggiungi-esercizio, .scelta-tipo-esercizio")
+    .forEach((elemento) => elemento.remove());
+
+  const pulsanteCompleta = sezione.querySelector(".completa-giorno");
+
+  const pulsanteAggiungi = document.createElement("button");
+  pulsanteAggiungi.type = "button";
+  pulsanteAggiungi.className = "aggiungi-esercizio";
+  pulsanteAggiungi.textContent = "Aggiungi esercizio";
+
+  const scelta = document.createElement("div");
+  scelta.className = "scelta-tipo-esercizio";
+  scelta.hidden = true;
+
+  const pesistica = document.createElement("button");
+  pesistica.type = "button";
+  pesistica.className = "aggiungi-pesistica";
+  pesistica.textContent = "🏋️ Pesistica";
+
+  const cardio = document.createElement("button");
+  cardio.type = "button";
+  cardio.className = "aggiungi-cardio";
+  cardio.textContent = "♥ Cardio";
+
+  pulsanteAggiungi.addEventListener("click", () => {
+    scelta.hidden = !scelta.hidden;
+  });
+
+  pesistica.addEventListener("click", () => {
+    scelta.hidden = true;
+    creaNuovoEsercizio(sezione, "pesistica");
+  });
+
+  cardio.addEventListener("click", () => {
+    scelta.hidden = true;
+    creaNuovoEsercizio(sezione, "cardio");
+  });
+
+  scelta.appendChild(pesistica);
+  scelta.appendChild(cardio);
+
+  sezione.insertBefore(pulsanteAggiungi, pulsanteCompleta);
+  sezione.insertBefore(scelta, pulsanteCompleta);
+}
+
+aggiungiPulsanteNuovoEsercizio = aggiungiSceltaTipoEsercizio;
+
+document.querySelectorAll(".contenuto-giorno").forEach((sezione) => {
+  aggiungiSceltaTipoEsercizio(sezione);
+});
+
+tuttiEsercizi().forEach(configuraCardio);
